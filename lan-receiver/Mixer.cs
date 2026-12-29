@@ -56,10 +56,10 @@ namespace LanMicReceiver
         }
     }
 
-    /// <summary>把多路不同采样率的手机音频混成一条 44.1k 单声道流。</summary>
+    /// <summary>把多路不同采样率的手机音频混成一条 48k 单声道流（对齐 Windows 默认混音率，省一次重采样）。</summary>
     internal sealed class Mixer
     {
-        public const int OutputRate = 44100;
+        public const int OutputRate = 48000;
         public const int MaxChannels = 8;
 
         private readonly List<MixChannel> _channels = new List<MixChannel>();
@@ -78,6 +78,31 @@ namespace LanMicReceiver
         public long Limited;                         // 软限幅触发次数
         public long Clipped;
         public volatile bool Changed;
+
+        /// <summary>
+        /// 自适应抖动缓冲（SonoBus 的做法）：从最小 10ms 起步，一旦发生欠载就 +5ms（上限=滑条值），
+        /// 稳定每 200ms 回缩 1ms。比固定缓冲更敢往小里用。
+        /// </summary>
+        public volatile bool AutoBuffer = true;
+        private int _effTargetMs = 10;
+        private long _prevUnder;
+        private int _prevTick;
+
+        public int EffectiveTargetMs { get { return AutoBuffer ? _effTargetMs : TargetBufferMs; } }
+
+        private void Adapt()
+        {
+            int now = Environment.TickCount;
+            if (_prevTick == 0) { _prevTick = now; return; }
+            if (now - _prevTick < 200) return;
+
+            long sum = 0;
+            foreach (MixChannel c in Snapshot()) sum += c.Underruns;
+            if (sum - _prevUnder >= 2) _effTargetMs = Math.Min(TargetBufferMs, _effTargetMs + 5);
+            else if (sum == _prevUnder && _effTargetMs > 10) _effTargetMs--;
+            _prevUnder = sum;
+            _prevTick = now;
+        }
 
         public MixChannel[] Snapshot()
         {
@@ -141,16 +166,19 @@ namespace LanMicReceiver
 
             for (int i = 0; i < count; i++) _acc[i] = 0;
 
+            int effTarget = EffectiveTargetMs;
+            if (AutoBuffer) Adapt();
+
             foreach (MixChannel ch in chs)
             {
                 int rate = ch.Rate;
                 if (rate <= 0) continue;
 
-                ch.Trim(TargetBufferMs, MaxBufferMs);
+                ch.Trim(effTarget, MaxBufferMs);
 
                 if (!ch.Primed)
                 {
-                    if (ch.Ring.Count < rate * TargetBufferMs / 1000) continue;
+                    if (ch.Ring.Count < rate * effTarget / 1000) continue;
                     ch.Primed = true;
                 }
 

@@ -41,17 +41,17 @@
                 android:layout_width="0dp"
                 android:layout_weight="1"
                 android:layout_height="28dp"
-                android:checked="true"
                 android:textSize="10sp"
-                android:text="16k 低延迟" />
+                android:text="16k 省流量" />
 
             <RadioButton
                 android:id="@+id/rb44"
                 android:layout_width="0dp"
                 android:layout_weight="1"
                 android:layout_height="28dp"
+                android:checked="true"
                 android:textSize="10sp"
-                android:text="44.1k 高音质" />
+                android:text="48k 低延迟" />
         </RadioGroup>
 
         <TextView

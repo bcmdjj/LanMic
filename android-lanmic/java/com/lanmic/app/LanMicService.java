@@ -6,6 +6,7 @@ import android.app.Service;
 import android.content.Context;
 import android.content.Intent;
 import android.media.AudioFormat;
+import android.media.AudioManager;
 import android.media.AudioRecord;
 import android.media.MediaRecorder;
 import android.net.wifi.WifiManager;
@@ -161,23 +162,27 @@ public class LanMicService extends Service {
 
         int want = minBuf;
         if (lowLatency) {
-            int cap = (int) (rate * 0.02f) * 2;          // 20ms 上限
+            int cap = (int) (rate * 0.015f) * 2;         // 15ms 上限（再小容易在廉价机上丢块）
             want = Math.min(minBuf, cap);
             want = Math.max(want, frameBytes * 2);       // 至少两帧，避免读不出来
         } else {
             want = Math.max(minBuf, frameBytes * 4);
         }
 
-        AudioRecord rec = tryOpen(rate, want);
-        if (rec == null && want != minBuf) rec = tryOpen(rate, minBuf);
+        AudioRecord rec = tryOpen(MediaRecorder.AudioSource.VOICE_RECOGNITION, rate, want);
+        if (rec == null) rec = tryOpen(MediaRecorder.AudioSource.MIC, rate, want);
+        if (rec == null && want != minBuf) {
+            rec = tryOpen(MediaRecorder.AudioSource.VOICE_RECOGNITION, rate, minBuf);
+            if (rec == null) rec = tryOpen(MediaRecorder.AudioSource.MIC, rate, minBuf);
+        }
         if (rec != null) bufBytesUsed = want;
         return rec;
     }
 
-    private AudioRecord tryOpen(int rate, int bufBytes) {
+    private AudioRecord tryOpen(int source, int rate, int bufBytes) {
         AudioRecord rec;
         try {
-            rec = new AudioRecord(MediaRecorder.AudioSource.MIC, rate,
+            rec = new AudioRecord(source, rate,
                     AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, bufBytes);
         } catch (Throwable t) {
             return null;
@@ -187,6 +192,21 @@ public class LanMicService extends Service {
             return null;
         }
         return rec;
+    }
+
+    /** 设备原生输出采样率（Android 4.4 上也基本是 44100/48000），拿不到就按 48k */
+    static int nativeRate(Context ctx) {
+        try {
+            AudioManager am = (AudioManager) ctx.getSystemService(Context.AUDIO_SERVICE);
+            if (am != null) {
+                String sr = am.getProperty(AudioManager.PROPERTY_OUTPUT_SAMPLE_RATE);
+                if (sr != null) {
+                    int v = Integer.parseInt(sr.trim());
+                    if (v >= 16000 && v <= 96000) return v;
+                }
+            }
+        } catch (Throwable ignored) { }
+        return 48000;
     }
 
     private void streamLoop(String ip, int port, int rate, int pktMs, boolean lowLatency) {

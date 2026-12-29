@@ -79,7 +79,7 @@ public class MainActivity extends Activity {
                     statusView.setText("还没有找到电脑。\n点“发现电脑”，或者直接在上面的输入框里填电脑 IP（例如 192.168.10.3）。");
                     return;
                 }
-                int rate = rb44.isChecked() ? 44100 : 16000;
+                int rate = rb44.isChecked() ? LanMicService.nativeRate(MainActivity.this) : 16000;
                 int pktMs = rbP10.isChecked() ? 10 : 5;
                 boolean lowBuf = !rbBufSafe.isChecked();
                 Intent i = new Intent(MainActivity.this, LanMicService.class);

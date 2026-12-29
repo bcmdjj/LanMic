@@ -37,6 +37,12 @@ namespace LanMicReceiver
         private bool _isFloat = true;
         private int _bits = 32;
         private int _bufFrames = 480;
+        private int _periodFrames;
+        private volatile int _periodMs;
+        public volatile string PeriodNote = "-";
+        private SampleRing _out;                  // 设备率输出环：只留“本轮 + 一块”，不预蓄
+        private short[] _chunk = new short[4096]; // 固定 10ms 混音块（DSP 只认 10ms）
+        private short[] _devChunk = new short[4096];
 
         private Thread _thread;
         private volatile bool _run;
@@ -59,7 +65,11 @@ namespace LanMicReceiver
 
         public string Backend
         {
-            get { return "WASAPI " + _deviceRate + "Hz/" + _channels + "ch"; }
+            get
+            {
+                string p = _periodMs > 0 ? " · " + _periodMs + "ms 周期" : "";
+                return "WASAPI " + _deviceRate + "Hz/" + _channels + "ch" + p;
+            }
         }
 
         int IAudioOut.GainDb { get { return GainDb; } }
@@ -121,9 +131,30 @@ namespace LanMicReceiver
 
                 Guid iidClient = typeof(IAudioClient).GUID;
                 object o;
-                hr = dev.Activate(ref iidClient, CLSCTX_ALL, IntPtr.Zero, out o);
-                if (hr != 0) throw new Exception("Activate(IAudioClient) 失败 0x" + hr.ToString("X8"));
-                client = (IAudioClient)o;
+                IntPtr p3 = IntPtr.Zero;
+                IAudioClient3Raw raw = null;
+                // 先用原始指针拿 IAudioClient3：.NET 用 IUnknown 参数把自定义 IID 的接口 marshal 回来会抛 InvalidCast
+                string noteRaw;
+                p3 = ActivateRaw(dev, new Guid("7ED4EE07-8E67-4CD4-8C1A-2B7B598FA4CB"), out noteRaw);
+                PeriodNote = "raw:" + noteRaw;
+                if (p3 != IntPtr.Zero)
+                {
+                    IntPtr pCl;
+                    if (Marshal.QueryInterface(p3, ref iidClient, out pCl) == 0)
+                    {
+                        object oCl = Marshal.GetObjectForIUnknown(pCl);
+                        Marshal.Release(pCl);
+                        try { client = (IAudioClient)oCl; raw = new IAudioClient3Raw(p3); }
+                        catch (Exception exR) { client = null; raw = null; PeriodNote = "rawcast:" + exR.GetType().Name; }
+                    }
+                    if (client == null || raw == null) { Marshal.Release(p3); p3 = IntPtr.Zero; }
+                }
+                if (client == null)
+                {
+                    hr = dev.Activate(ref iidClient, CLSCTX_ALL, IntPtr.Zero, out o);
+                    if (hr != 0) throw new Exception("Activate(IAudioClient) 失败 0x" + hr.ToString("X8"));
+                    client = (IAudioClient)o;
+                }
 
                 IntPtr pFormat;
                 hr = client.GetMixFormat(out pFormat);
@@ -143,9 +174,41 @@ namespace LanMicReceiver
                 if (!_isFloat && _bits != 16)
                     throw new Exception("设备混音格式不支持（" + _bits + "bit " + (_isFloat ? "float" : "pcm") + "），已回退");
 
-                hr = client.Initialize(AUDCLNT_SHAREMODE_SHARED, AUDCLNT_STREAMFLAGS_EVENTCALLBACK,
-                                       0, 0, pFormat, IntPtr.Zero);
-                if (hr != 0) throw new Exception("Initialize 失败 0x" + hr.ToString("X8"));
+                // ---- 优先走 IAudioClient3：把共享模式引擎周期压到 3ms 左右 ----
+                // Win10 1703+ 的共享模式默认 10ms 周期，IAudioClient3 可以直接索要设备支持的最小周期，
+                // 不需要独占声卡。老系统/老驱动没有这个接口时自动退回原来的 Initialize(0,0)。
+                bool small = false;
+                if (raw != null)
+                {
+                    uint defP, fundP, minP, maxP;
+                    int hr3 = raw.GetSharedModeEnginePeriod(pFormat, out defP, out fundP, out minP, out maxP);
+                    if (hr3 != 0) PeriodNote = "GetPeriod:0x" + hr3.ToString("X8");
+                    if (hr3 == 0 && minP > 0)
+                    {
+                        PeriodNote = "min" + minP + "/fund" + fundP + "/max" + maxP;
+                        uint want = (uint)Math.Max(1, _deviceRate * 3 / 1000);   // 目标 3ms
+                        if (want < minP) want = minP;
+                        if (fundP > 1) want = ((want + fundP - 1) / fundP) * fundP;
+                        if (want > maxP) want = maxP;
+                        int hrInit = raw.InitializeSharedAudioStream(AUDCLNT_STREAMFLAGS_EVENTCALLBACK, want, pFormat, IntPtr.Zero);
+                        if (hrInit == 0)
+                        {
+                            _periodFrames = (int)want;
+                            _periodMs = (int)Math.Round(1000.0 * want / _deviceRate);
+                            small = true;
+                        }
+                        else PeriodNote += " init0x" + hrInit.ToString("X8");
+                    }
+                }
+                if (!small)
+                {
+                    hr = client.Initialize(AUDCLNT_SHAREMODE_SHARED, AUDCLNT_STREAMFLAGS_EVENTCALLBACK,
+                                           0, 0, pFormat, IntPtr.Zero);
+                    if (hr != 0) throw new Exception("Initialize 失败 0x" + hr.ToString("X8"));
+                    _periodFrames = 0;
+                    _periodMs = 0;
+                }
+                if (p3 != IntPtr.Zero) { raw.Release(); raw = null; p3 = IntPtr.Zero; }   // client 已持有同一实例的引用
 
                 int frames;
                 hr = client.GetBufferSize(out frames);
@@ -167,8 +230,15 @@ namespace LanMicReceiver
                 if (hr != 0) throw new Exception("Start 失败 0x" + hr.ToString("X8"));
 
                 _rs = new SincResampler(Mixer.OutputRate, _deviceRate);
+                _out = new SampleRing(_deviceRate * 2);
                 _initError = null;
                 _ready.Set();
+
+                int blockMixer = Mixer.OutputRate / 100;                  // 固定 10ms 混音块，DSP 帧长稳定
+                int blockDev = (int)Math.Round((double)blockMixer * _deviceRate / Mixer.OutputRate);
+                if (blockDev < 1) blockDev = 1;
+                if (_chunk.Length < blockMixer) _chunk = new short[blockMixer * 2];
+                if (_devChunk.Length < blockDev) _devChunk = new short[blockDev * 2];
 
                 while (_run)
                 {
@@ -180,21 +250,36 @@ namespace LanMicReceiver
                     int avail = _bufFrames - pad;
                     if (avail <= 0) continue;
 
-                    int need = (int)Math.Round((double)avail * Mixer.OutputRate / _deviceRate);
-                    if (need < 1) need = 1;
-                    if (_mono.Length < need) _mono = new short[need * 2];
-
-                    bool ok = _mixer.Fill(_mono, need);
-                    if (!ok)
+                    // 按需生产：环里只保持“这一轮要的量 + 一个 10ms 块”，不做任何预蓄
+                    while (_out.Count < avail + blockDev)
                     {
-                        Underruns++;
-                        Array.Clear(_mono, 0, need);
+                        bool ok = _mixer.Fill(_chunk, blockMixer);
+                        if (!ok)
+                        {
+                            Underruns++;
+                            Array.Clear(_chunk, 0, blockMixer);
+                        }
+                        if (Muted) Array.Clear(_chunk, 0, blockMixer);
+
+                        if (_deviceRate == Mixer.OutputRate)
+                        {
+                            Array.Copy(_chunk, _devChunk, blockMixer);
+                        }
+                        else
+                        {
+                            _rs.Push(_chunk, 0, blockMixer);
+                            _rs.Produce(_devChunk, 0, blockDev);
+                        }
+                        _out.Write(_devChunk, blockDev);
                     }
-                    if (Muted) Array.Clear(_mono, 0, need);
 
                     if (_res.Length < avail) _res = new short[avail * 2];
-                    _rs.Push(_mono, 0, need);
-                    _rs.Produce(_res, 0, avail);
+                    int got = _out.Read(_res, avail);
+                    if (got < avail)
+                    {
+                        if (got >= 0) Underruns++;
+                        Array.Clear(_res, got, avail - got);
+                    }
 
                     IntPtr ptr;
                     int hr2 = render.GetBuffer(avail, out ptr);
@@ -306,6 +391,62 @@ namespace LanMicReceiver
             int Reset();
             int SetEventHandle(IntPtr handle);
             int GetService(ref Guid iid, [MarshalAs(UnmanagedType.IUnknown)] out object service);
+        }
+
+        // ---- IAudioClient3 的原始指针调用（绕开 .NET 对自定义 IID 的 RCW 转换问题）----
+        private delegate int ActivateDel(IntPtr self, ref Guid riid, int clsCtx, IntPtr props, out IntPtr iface);
+        private delegate int GetSharedPeriodDel(IntPtr self, IntPtr format,
+                                                out uint def, out uint fund, out uint min, out uint max);
+        private delegate int InitSharedDel(IntPtr self, int flags, uint periodFrames,
+                                           IntPtr format, IntPtr sessionGuid);
+
+        private static IntPtr ActivateRaw(IMMDevice dev, Guid iid, out string note)
+        {
+            note = "";
+            IntPtr pUnk = Marshal.GetIUnknownForObject(dev);
+            Guid iidDev = new Guid("D666063F-1587-4E43-81F1-B948E807363F");
+            IntPtr pDev;
+            int hr = Marshal.QueryInterface(pUnk, ref iidDev, out pDev);
+            Marshal.Release(pUnk);
+            if (hr != 0) { note = "qi0x" + hr.ToString("X8"); return IntPtr.Zero; }
+            try
+            {
+                IntPtr vt = Marshal.ReadIntPtr(pDev);
+                IntPtr fn = Marshal.ReadIntPtr(vt, 3 * IntPtr.Size);      // IMMDevice::Activate
+                ActivateDel act = (ActivateDel)Marshal.GetDelegateForFunctionPointer(fn, typeof(ActivateDel));
+                Guid g = iid;
+                IntPtr ppv;
+                int hr2 = act(pDev, ref g, CLSCTX_ALL, IntPtr.Zero, out ppv);
+                if (hr2 != 0) { note = "act0x" + hr2.ToString("X8"); return IntPtr.Zero; }
+                note = "ok";
+                return ppv;
+            }
+            finally { Marshal.Release(pDev); }
+        }
+
+        private sealed class IAudioClient3Raw
+        {
+            private readonly IntPtr _p;
+            public IAudioClient3Raw(IntPtr p) { _p = p; }
+
+            public int GetSharedModeEnginePeriod(IntPtr fmt, out uint def, out uint fund,
+                                                 out uint min, out uint max)
+            {
+                IntPtr vt = Marshal.ReadIntPtr(_p);
+                IntPtr fn = Marshal.ReadIntPtr(vt, 19 * IntPtr.Size);    // IUnknown(3)+IAudioClient(13)+IAudioClient2(3)
+                GetSharedPeriodDel d = (GetSharedPeriodDel)Marshal.GetDelegateForFunctionPointer(fn, typeof(GetSharedPeriodDel));
+                return d(_p, fmt, out def, out fund, out min, out max);
+            }
+
+            public int InitializeSharedAudioStream(int flags, uint periodFrames, IntPtr fmt, IntPtr guid)
+            {
+                IntPtr vt = Marshal.ReadIntPtr(_p);
+                IntPtr fn = Marshal.ReadIntPtr(vt, 21 * IntPtr.Size);    // +GetCurrentSharedModeEnginePeriod(1)
+                InitSharedDel d = (InitSharedDel)Marshal.GetDelegateForFunctionPointer(fn, typeof(InitSharedDel));
+                return d(_p, flags, periodFrames, fmt, guid);
+            }
+
+            public int Release() { return Marshal.Release(_p); }
         }
 
         [ComImport, InterfaceType(ComInterfaceType.InterfaceIsIUnknown), Guid("F294ACFC-3146-4483-A7BF-ADDCA7C260E2")]

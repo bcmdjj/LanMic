@@ -26,6 +26,7 @@ namespace LanMicReceiver
         private string _fwState = "未检查";
         private TrackBar _trackTarget;
         private Label _lblTarget;
+        private CheckBox _chkAuto;
         private TrackBar _trackGain;
         private Label _lblGain;
         private CheckBox _chkMute;
@@ -77,6 +78,17 @@ namespace LanMicReceiver
             _lblTarget.Location = new Point(424, 20);
             _lblTarget.AutoSize = true;
             _lblTarget.Text = "20 ms";
+
+            _chkAuto = new CheckBox();
+            _chkAuto.Text = "自适应";
+            _chkAuto.Checked = true;
+            _chkAuto.Location = new Point(424, 44);
+            _chkAuto.AutoSize = true;
+            _chkAuto.CheckedChanged += delegate
+            {
+                _mixer.AutoBuffer = _chkAuto.Checked;
+                UpdateTargetLabel();
+            };
 
             Label lblGain = new Label();
             lblGain.Text = "总增益：";
@@ -183,6 +195,7 @@ namespace LanMicReceiver
             Controls.Add(lblDelay);
             Controls.Add(_trackTarget);
             Controls.Add(_lblTarget);
+            Controls.Add(_chkAuto);
             Controls.Add(lblGain);
             Controls.Add(_trackGain);
             Controls.Add(_lblGain);
@@ -265,8 +278,10 @@ namespace LanMicReceiver
 
         private void UpdateTargetLabel()
         {
-            _lblTarget.Text = _trackTarget.Value + " ms";
             _mixer.TargetBufferMs = _trackTarget.Value;
+            _lblTarget.Text = _chkAuto.Checked
+                ? _trackTarget.Value + " ms（自动 " + _mixer.EffectiveTargetMs + "）"
+                : _trackTarget.Value + " ms";
             _mixer.MaxBufferMs = _trackTarget.Value + 110;
         }
 
@@ -453,7 +468,7 @@ namespace LanMicReceiver
                 text += "输出：" + _outBackend + (string.IsNullOrEmpty(_outError) ? "" : "  ← " + _outError) + "\r\n";
                 text += "输出块：" + (_player != null ? _player.FrameCount : 0)
                       + "   静音块：" + (_player != null ? _player.Underruns : 0)
-                      + "   缓冲目标：" + _mixer.TargetBufferMs + " ms\r\n";
+                      + "   缓冲目标：" + _mixer.EffectiveTargetMs + " ms" + (_mixer.AutoBuffer ? "(自适应/上限" + _mixer.TargetBufferMs + ")" : "") + "\r\n";
                 text += "人声增强：" + (new string[] { "关", "轻", "强" }[_mixer.Enhance])
                       + "   软限幅：" + _mixer.Limited + "   丢包补偿样本：" + ConcealTotal(chs) + "\r\n";
                 text += "DSP：" + (DspBridge.Available ? "AEC " + (_mixer.AecEnabled ? "开" : "关") + "  降噪 " + (_mixer.NsEnabled ? (new string[] { "弱", "中", "强" }[_mixer.NsStrength]) : "关") + "（SpeexDSP）" : DspBridge.Status) + "\r\n";
