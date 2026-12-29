@@ -1,0 +1,117 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 为 240x240 小方屏优化：整页可上下滚动，控件紧凑，按钮高度 32~34dp 便于手指点按 -->
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:fillViewport="true"
+    android:scrollbars="vertical"
+    android:fadingEdge="none">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:paddingLeft="5dp"
+        android:paddingRight="5dp"
+        android:paddingTop="4dp"
+        android:paddingBottom="6dp">
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="LanMic 手机麦克风"
+            android:textSize="11sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="3dp"
+            android:text="采样率"
+            android:textSize="9sp" />
+
+        <RadioGroup
+            android:id="@+id/rateGroup"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal">
+
+            <RadioButton
+                android:id="@+id/rb16"
+                android:layout_width="0dp"
+                android:layout_weight="1"
+                android:layout_height="28dp"
+                android:checked="true"
+                android:textSize="10sp"
+                android:text="16k 低延迟" />
+
+            <RadioButton
+                android:id="@+id/rb44"
+                android:layout_width="0dp"
+                android:layout_weight="1"
+                android:layout_height="28dp"
+                android:textSize="10sp"
+                android:text="44.1k 高音质" />
+        </RadioGroup>
+
+        <EditText
+            android:id="@+id/etIp"
+            android:layout_width="match_parent"
+            android:layout_height="32dp"
+            android:layout_marginTop="1dp"
+            android:paddingLeft="4dp"
+            android:paddingRight="4dp"
+            android:singleLine="true"
+            android:textSize="10sp"
+            android:inputType="text"
+            android:hint="电脑IP，留空自动发现" />
+
+        <Button
+            android:id="@+id/btnDiscover"
+            android:layout_width="match_parent"
+            android:layout_height="32dp"
+            android:layout_marginTop="3dp"
+            android:textSize="11sp"
+            android:paddingLeft="0dp"
+            android:paddingRight="0dp"
+            android:text="发现电脑" />
+
+        <Button
+            android:id="@+id/btnStart"
+            android:layout_width="match_parent"
+            android:layout_height="34dp"
+            android:layout_marginTop="3dp"
+            android:textSize="12sp"
+            android:paddingLeft="0dp"
+            android:paddingRight="0dp"
+            android:text="开始推流" />
+
+        <Button
+            android:id="@+id/btnStop"
+            android:layout_width="match_parent"
+            android:layout_height="32dp"
+            android:layout_marginTop="3dp"
+            android:textSize="11sp"
+            android:paddingLeft="0dp"
+            android:paddingRight="0dp"
+            android:text="停止" />
+
+        <TextView
+            android:id="@+id/status"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:minHeight="30dp"
+            android:layout_marginTop="4dp"
+            android:textSize="9sp"
+            android:lineSpacingExtra="1dp"
+            android:text="未开始。点“开始推流”。" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:textSize="8sp"
+            android:textColor="#888888"
+            android:text="电脑端先开 LanMicReceiver，手机与电脑连同一 WiFi。界面可上下滑动。" />
+    </LinearLayout>
+</ScrollView>

@@ -1,0 +1,19 @@
+# 构建产物
+android-lanmic/build/
+lan-receiver/bin/
+lan-receiver/obj/
+dsp/*.dll
+dsp/*.lib
+dsp/*.pdb
+dsp/*.o
+dsp/*.obj
+*.apk
+*.exe
+!*.md
+
+# 编辑器 / 系统
+.vs/
+*.user
+*.suo
+.DS_Store
+Thumbs.db
