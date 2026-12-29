@@ -22,7 +22,7 @@ import java.net.InetAddress;
 /**
  * 手机麦克风 -> 局域网 UDP -> 电脑实时播放。
  * 包格式： A5 5A | seq(u16) | len(u16) | rate(u16) | tick(u16) | PCM16 单声道
- * 每包 10ms。
+ * 每包 5ms（默认）或 10ms，界面上可选；接收端按 len 字段自适应。
  */
 public class LanMicService extends Service {
 
@@ -31,6 +31,8 @@ public class LanMicService extends Service {
     public static final String EXTRA_IP = "ip";
     public static final String EXTRA_PORT = "port";
     public static final String EXTRA_RATE = "rate";
+    public static final String EXTRA_PACKET_MS = "packet_ms";
+    public static final String EXTRA_BUF_LOW = "buf_low";
 
     private static final int HEADER = 10;
     private static final int NOTIFY_ID = 2001;
@@ -39,6 +41,9 @@ public class LanMicService extends Service {
     static volatile String targetIp = "-";
     static volatile int targetPort = 0;
     static volatile long packets = 0;
+    static volatile int packetMs = 5;
+    static volatile boolean bufLow = true;
+    static volatile int bufBytesUsed = 0;
     static volatile String errorMsg = null;
 
     private Thread worker;
@@ -63,6 +68,9 @@ public class LanMicService extends Service {
         String ip = intent == null ? null : intent.getStringExtra(EXTRA_IP);
         int port = intent == null ? MainActivity.AUDIO_PORT : intent.getIntExtra(EXTRA_PORT, MainActivity.AUDIO_PORT);
         int rate = intent == null ? 16000 : intent.getIntExtra(EXTRA_RATE, 16000);
+        int pktMs = intent == null ? 5 : intent.getIntExtra(EXTRA_PACKET_MS, 5);
+        boolean lowBuf = intent == null || intent.getBooleanExtra(EXTRA_BUF_LOW, true);
+        if (pktMs != 5 && pktMs != 10) pktMs = 5;
 
         if (ip == null || ip.length() == 0) {
             errorMsg = "没有目标地址，先在界面上点“发现电脑”";
@@ -84,12 +92,16 @@ public class LanMicService extends Service {
         targetIp = ip;
         targetPort = port;
         packets = 0;
+        packetMs = pktMs;
+        bufLow = lowBuf;
 
         final String fIp = ip;
         final int fPort = port;
         final int fRate = rate;
+        final int fPkt = pktMs;
+        final boolean fLow = lowBuf;
         worker = new Thread(new Runnable() {
-            public void run() { streamLoop(fIp, fPort, fRate); }
+            public void run() { streamLoop(fIp, fPort, fRate, fPkt, fLow); }
         }, "lanmic-stream");
         worker.start();
 
@@ -138,12 +150,31 @@ public class LanMicService extends Service {
         stopForeground(true);
     }
 
-    private AudioRecord openRecorder(int rate) {
+    /**
+     * 开麦克风。lowLatency=true 时把 AudioRecord 缓冲压到 20ms 以内（很多廉价机的
+     * getMinBufferSize 会给 40~80ms，那是白送的延迟），开不出来就退回 minBuf。
+     */
+    private AudioRecord openRecorder(int rate, int frameBytes, boolean lowLatency) {
         int minBuf = AudioRecord.getMinBufferSize(rate,
                 AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT);
         if (minBuf <= 0) return null;
-        int frameBytes = (rate / 100) * 2;
-        int bufBytes = Math.max(minBuf, frameBytes * 2);
+
+        int want = minBuf;
+        if (lowLatency) {
+            int cap = (int) (rate * 0.02f) * 2;          // 20ms 上限
+            want = Math.min(minBuf, cap);
+            want = Math.max(want, frameBytes * 2);       // 至少两帧，避免读不出来
+        } else {
+            want = Math.max(minBuf, frameBytes * 4);
+        }
+
+        AudioRecord rec = tryOpen(rate, want);
+        if (rec == null && want != minBuf) rec = tryOpen(rate, minBuf);
+        if (rec != null) bufBytesUsed = want;
+        return rec;
+    }
+
+    private AudioRecord tryOpen(int rate, int bufBytes) {
         AudioRecord rec;
         try {
             rec = new AudioRecord(MediaRecorder.AudioSource.MIC, rate,
@@ -152,19 +183,19 @@ public class LanMicService extends Service {
             return null;
         }
         if (rec.getState() != AudioRecord.STATE_INITIALIZED) {
-            rec.release();
+            try { rec.release(); } catch (Throwable ignored) { }
             return null;
         }
         return rec;
     }
 
-    private void streamLoop(String ip, int port, int rate) {
+    private void streamLoop(String ip, int port, int rate, int pktMs, boolean lowLatency) {
         Process.setThreadPriority(Process.THREAD_PRIORITY_URGENT_AUDIO);
 
-        int frameSamples = rate / 100;          // 10ms
+        int frameSamples = rate * pktMs / 1000;   // 5ms → 80(16k) / 220(44.1k)
         int frameBytes = frameSamples * 2;
 
-        AudioRecord record = openRecorder(rate);
+        AudioRecord record = openRecorder(rate, frameBytes, lowLatency);
         if (record == null) {
             errorMsg = "麦克风打开失败（权限或设备被占用）";
             running = false;
@@ -175,6 +206,8 @@ public class LanMicService extends Service {
         try {
             socket = new DatagramSocket();
             socket.setSendBufferSize(65536);
+            // IPTOS_LOWDELAY：让 AP / 路由器优先转发音频包，减少 Wi-Fi 排队抖动
+            try { socket.setTrafficClass(0x10); } catch (Throwable ignored) { }
             InetAddress addr = InetAddress.getByName(ip);
 
             byte[] frame = new byte[HEADER + frameBytes];

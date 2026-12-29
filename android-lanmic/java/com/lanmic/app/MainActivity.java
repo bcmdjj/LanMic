@@ -26,6 +26,10 @@ public class MainActivity extends Activity {
     private TextView statusView;
     private RadioButton rb16;
     private RadioButton rb44;
+    private RadioButton rbP5;
+    private RadioButton rbP10;
+    private RadioButton rbBufLow;
+    private RadioButton rbBufSafe;
     private EditText etIp;
     private final Handler handler = new Handler();
 
@@ -47,6 +51,10 @@ public class MainActivity extends Activity {
         statusView = (TextView) findViewById(R.id.status);
         rb16 = (RadioButton) findViewById(R.id.rb16);
         rb44 = (RadioButton) findViewById(R.id.rb44);
+        rbP5 = (RadioButton) findViewById(R.id.rbP5);
+        rbP10 = (RadioButton) findViewById(R.id.rbP10);
+        rbBufLow = (RadioButton) findViewById(R.id.rbBufLow);
+        rbBufSafe = (RadioButton) findViewById(R.id.rbBufSafe);
         etIp = (EditText) findViewById(R.id.etIp);
 
         ((Button) findViewById(R.id.btnDiscover)).setOnClickListener(new View.OnClickListener() {
@@ -72,11 +80,15 @@ public class MainActivity extends Activity {
                     return;
                 }
                 int rate = rb44.isChecked() ? 44100 : 16000;
+                int pktMs = rbP10.isChecked() ? 10 : 5;
+                boolean lowBuf = !rbBufSafe.isChecked();
                 Intent i = new Intent(MainActivity.this, LanMicService.class);
                 i.setAction(LanMicService.ACTION_START);
                 i.putExtra(LanMicService.EXTRA_IP, ip);
                 i.putExtra(LanMicService.EXTRA_PORT, peerPort);
                 i.putExtra(LanMicService.EXTRA_RATE, rate);
+                i.putExtra(LanMicService.EXTRA_PACKET_MS, pktMs);
+                i.putExtra(LanMicService.EXTRA_BUF_LOW, lowBuf);
                 startService(i);
             }
         });
@@ -209,7 +221,9 @@ public class MainActivity extends Activity {
     private void renderStatus() {
         StringBuilder sb = new StringBuilder();
         sb.append("本机 Wi-Fi IP：").append(localIp()).append("\n");
-        sb.append("采样率：").append(rb44.isChecked() ? "44.1kHz" : "16kHz").append(" 单声道 16bit\n\n");
+        sb.append("采样率：").append(rb44.isChecked() ? "44.1kHz" : "16kHz").append(" 单声道 16bit\n");
+        sb.append("打包：").append(rbP10.isChecked() ? "10ms" : "5ms")
+                .append("   采集缓冲：").append(rbBufSafe.isChecked() ? "稳健" : "低延迟").append("\n\n");
         sb.append("发现的电脑：").append(peerIp == null ? "尚未发现" : (peerIp + ":" + peerPort)).append("\n\n");
 
         if (LanMicService.errorMsg != null) {
@@ -218,7 +232,12 @@ public class MainActivity extends Activity {
 
         if (LanMicService.running) {
             sb.append("状态：推流中\n");
-            sb.append("发送包数：").append(LanMicService.packets).append("  (10ms/包)\n");
+            sb.append("发送包数：").append(LanMicService.packets)
+                    .append("  (").append(LanMicService.packetMs).append("ms/包)");
+            if (LanMicService.bufBytesUsed > 0) {
+                sb.append("  缓冲 ").append(LanMicService.bufBytesUsed / 2).append(" 样本");
+            }
+            sb.append("\n");
             sb.append("目标：").append(LanMicService.targetIp).append(":").append(LanMicService.targetPort).append("\n");
         } else {
             sb.append("状态：未推流\n\n");

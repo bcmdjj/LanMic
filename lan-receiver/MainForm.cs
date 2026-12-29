@@ -63,12 +63,12 @@ namespace LanMicReceiver
             lblDelay.AutoSize = true;
 
             _trackTarget = new TrackBar();
-            _trackTarget.Minimum = 20;
+            _trackTarget.Minimum = 10;
             _trackTarget.Maximum = 150;
-            _trackTarget.TickFrequency = 20;
-            _trackTarget.SmallChange = 10;
-            _trackTarget.LargeChange = 20;
-            _trackTarget.Value = 30;
+            _trackTarget.TickFrequency = 10;
+            _trackTarget.SmallChange = 5;
+            _trackTarget.LargeChange = 10;
+            _trackTarget.Value = 20;
             _trackTarget.Location = new Point(96, 12);
             _trackTarget.Width = 320;
             _trackTarget.ValueChanged += delegate { UpdateTargetLabel(); };
@@ -76,7 +76,7 @@ namespace LanMicReceiver
             _lblTarget = new Label();
             _lblTarget.Location = new Point(424, 20);
             _lblTarget.AutoSize = true;
-            _lblTarget.Text = "30 ms";
+            _lblTarget.Text = "20 ms";
 
             Label lblGain = new Label();
             lblGain.Text = "总增益：";

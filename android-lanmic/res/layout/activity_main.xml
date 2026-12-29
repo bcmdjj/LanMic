@@ -54,6 +54,68 @@
                 android:text="44.1k 高音质" />
         </RadioGroup>
 
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="2dp"
+            android:text="打包间隔"
+            android:textSize="9sp" />
+
+        <RadioGroup
+            android:id="@+id/packetGroup"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal">
+
+            <RadioButton
+                android:id="@+id/rbP5"
+                android:layout_width="0dp"
+                android:layout_weight="1"
+                android:layout_height="28dp"
+                android:checked="true"
+                android:textSize="10sp"
+                android:text="5ms 更快" />
+
+            <RadioButton
+                android:id="@+id/rbP10"
+                android:layout_width="0dp"
+                android:layout_weight="1"
+                android:layout_height="28dp"
+                android:textSize="10sp"
+                android:text="10ms 稳" />
+        </RadioGroup>
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="2dp"
+            android:text="采集缓冲"
+            android:textSize="9sp" />
+
+        <RadioGroup
+            android:id="@+id/bufGroup"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal">
+
+            <RadioButton
+                android:id="@+id/rbBufLow"
+                android:layout_width="0dp"
+                android:layout_weight="1"
+                android:layout_height="28dp"
+                android:checked="true"
+                android:textSize="10sp"
+                android:text="低延迟" />
+
+            <RadioButton
+                android:id="@+id/rbBufSafe"
+                android:layout_width="0dp"
+                android:layout_weight="1"
+                android:layout_height="28dp"
+                android:textSize="10sp"
+                android:text="稳健" />
+        </RadioGroup>
+
         <EditText
             android:id="@+id/etIp"
             android:layout_width="match_parent"

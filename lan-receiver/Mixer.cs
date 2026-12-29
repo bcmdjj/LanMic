@@ -72,7 +72,7 @@ namespace LanMicReceiver
         public volatile int NsStrength = 1;
         private short[] _refBuf = new short[8192];   // 上一块交给声卡播放的混音输出，作为 AEC 参考
 
-        public volatile int TargetBufferMs = 30;
+        public volatile int TargetBufferMs = 20;
         public volatile int MaxBufferMs = 110;
         public volatile int Enhance;                 // 0 关 / 1 轻 / 2 强
         public long Limited;                         // 软限幅触发次数

@@ -10,8 +10,8 @@
     <EnableWindowsTargeting>true</EnableWindowsTargeting>
     <PlatformTarget>AnyCPU</PlatformTarget>
     <Prefer32Bit>false</Prefer32Bit>
-    <AssemblyVersion>1.0.0.0</AssemblyVersion>
-    <FileVersion>1.0.0.0</FileVersion>
+    <AssemblyVersion>1.1.0.0</AssemblyVersion>
+    <FileVersion>1.1.0.0</FileVersion>
     <Product>局域网麦克风接收器</Product>
     <AssemblyTitle>局域网麦克风接收器</AssemblyTitle>
   </PropertyGroup>
